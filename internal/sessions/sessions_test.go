@@ -239,7 +239,7 @@ func TestSQLiteReadOnlyDSNAndSpecialCharPaths(tester *testing.T) {
 		tester.Fatalf("mkdir special dir: %v", err)
 	}
 	dbPath := filepath.Join(homeDir, "conversation_summaries.db")
-	rwDB, err := sql.Open("sqlite", dbPath)
+	rwDB, err := sql.Open("sqlite", "file:"+encodeSQLiteURIPath(dbPath)+"?mode=rwc")
 	if err != nil {
 		tester.Fatalf("open rw sqlite: %v", err)
 	}
