@@ -1,0 +1,246 @@
+{
+  "schema": "liyanlabs.plugin-tools/1",
+  "tools": [
+    {
+      "name": "antigravity.overview",
+      "description": "Inspect local Antigravity Hub/LS daemon connectivity, discovered homes, WSL homes, projects, and user settings.",
+      "readOnly": true,
+      "destructive": false,
+      "idempotent": true,
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {}
+      }
+    },
+    {
+      "name": "antigravity.account.status",
+      "description": "Read Antigravity account identity, tier, billing mode, quota buckets, credits, and 14-day local token statistics for an Antigravity home.",
+      "readOnly": true,
+      "destructive": false,
+      "idempotent": true,
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "homeId": { "type": "string", "minLength": 1, "maxLength": 128 },
+          "refresh": { "type": "boolean" }
+        }
+      }
+    },
+    {
+      "name": "antigravity.threads.list",
+      "description": "List Antigravity conversations from the live daemon and local SQLite summary store with cursor pagination and filters.",
+      "readOnly": true,
+      "destructive": false,
+      "idempotent": true,
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "homeId": { "type": "string", "minLength": 1, "maxLength": 128 },
+          "cursor": { "type": "string", "maxLength": 512 },
+          "limit": { "type": "integer", "minimum": 1, "maximum": 100 },
+          "workspace": { "type": "string", "maxLength": 1024 },
+          "projectId": { "type": "string", "maxLength": 128 },
+          "archived": { "type": "boolean" },
+          "pinned": { "type": "boolean" },
+          "search": { "type": "string", "maxLength": 256 },
+          "includeSubagents": { "type": "boolean" }
+        }
+      }
+    },
+    {
+      "name": "antigravity.thread.read",
+      "description": "Read turns, trajectory steps, model usage, active turn state, and pending interactive approvals for one Antigravity conversation.",
+      "readOnly": true,
+      "destructive": false,
+      "idempotent": true,
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["threadId"],
+        "properties": {
+          "homeId": { "type": "string", "minLength": 1, "maxLength": 128 },
+          "threadId": { "type": "string", "minLength": 1, "maxLength": 128 },
+          "turnOffset": { "type": "integer", "minimum": 0 },
+          "limit": { "type": "integer", "minimum": 1, "maximum": 100 }
+        }
+      }
+    },
+    {
+      "name": "antigravity.turn.poll",
+      "description": "Poll incremental streaming updates, context window usage, and pending interaction requests for an active or recently completed Antigravity conversation.",
+      "readOnly": true,
+      "destructive": false,
+      "idempotent": true,
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["threadId"],
+        "properties": {
+          "homeId": { "type": "string", "minLength": 1, "maxLength": 128 },
+          "threadId": { "type": "string", "minLength": 1, "maxLength": 128 },
+          "afterCursor": { "type": "integer", "minimum": 0 }
+        }
+      }
+    },
+    {
+      "name": "antigravity.models.list",
+      "description": "List available Antigravity Cascade models, capabilities, default override model, and optional quota fractions.",
+      "readOnly": true,
+      "destructive": false,
+      "idempotent": true,
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "homeId": { "type": "string", "minLength": 1, "maxLength": 128 }
+        }
+      }
+    },
+    {
+      "name": "antigravity.task.status",
+      "description": "Read a concise execution status summary and pending approval count for an Antigravity conversation.",
+      "readOnly": true,
+      "destructive": false,
+      "idempotent": true,
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["threadId"],
+        "properties": {
+          "homeId": { "type": "string", "minLength": 1, "maxLength": 128 },
+          "threadId": { "type": "string", "minLength": 1, "maxLength": 128 }
+        }
+      }
+    },
+    {
+      "name": "antigravity.thread.start",
+      "description": "Start a new Antigravity Cascade conversation and asynchronously dispatch its first user prompt.",
+      "readOnly": false,
+      "destructive": false,
+      "idempotent": false,
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["prompt"],
+        "properties": {
+          "homeId": { "type": "string", "minLength": 1, "maxLength": 128 },
+          "cwd": { "type": "string", "minLength": 1, "maxLength": 1024 },
+          "projectId": { "type": "string", "minLength": 1, "maxLength": 128 },
+          "title": { "type": "string", "minLength": 1, "maxLength": 256 },
+          "prompt": { "type": "string", "minLength": 1, "maxLength": 65536 },
+          "model": { "type": "string", "minLength": 1, "maxLength": 128 },
+          "tags": {
+            "type": "array",
+            "maxItems": 20,
+            "items": { "type": "string", "minLength": 1, "maxLength": 64 }
+          }
+        }
+      }
+    },
+    {
+      "name": "antigravity.turn.send",
+      "description": "Send a follow-up user prompt to an existing Antigravity conversation.",
+      "readOnly": false,
+      "destructive": false,
+      "idempotent": false,
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["threadId", "prompt"],
+        "properties": {
+          "homeId": { "type": "string", "minLength": 1, "maxLength": 128 },
+          "threadId": { "type": "string", "minLength": 1, "maxLength": 128 },
+          "prompt": { "type": "string", "minLength": 1, "maxLength": 65536 },
+          "model": { "type": "string", "minLength": 1, "maxLength": 128 }
+        }
+      }
+    },
+    {
+      "name": "antigravity.turn.cancel",
+      "description": "Cancel an active Antigravity Cascade invocation.",
+      "readOnly": false,
+      "destructive": false,
+      "idempotent": true,
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["threadId"],
+        "properties": {
+          "homeId": { "type": "string", "minLength": 1, "maxLength": 128 },
+          "threadId": { "type": "string", "minLength": 1, "maxLength": 128 },
+          "killBackgroundTasks": { "type": "boolean" }
+        }
+      }
+    },
+    {
+      "name": "antigravity.approval.respond",
+      "description": "Respond to a pending Antigravity command, permission, file permission, MCP, approval, or ask-question interaction.",
+      "readOnly": false,
+      "destructive": false,
+      "idempotent": false,
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["threadId", "approvalId", "decision"],
+        "properties": {
+          "homeId": { "type": "string", "minLength": 1, "maxLength": 128 },
+          "threadId": { "type": "string", "minLength": 1, "maxLength": 128 },
+          "approvalId": { "type": "string", "minLength": 1, "maxLength": 256 },
+          "decision": {
+            "type": "string",
+            "enum": [
+              "allow",
+              "allow_conversation",
+              "allow_workspace",
+              "decline",
+              "cancel",
+              "submit"
+            ]
+          },
+          "commandLine": { "type": "string", "maxLength": 8192 },
+          "answers": { "type": "object" }
+        }
+      }
+    },
+    {
+      "name": "antigravity.thread.manage",
+      "description": "Rename, archive, unarchive, pin, or unpin an Antigravity conversation.",
+      "readOnly": false,
+      "destructive": false,
+      "idempotent": false,
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["threadId", "action"],
+        "properties": {
+          "homeId": { "type": "string", "minLength": 1, "maxLength": 128 },
+          "threadId": { "type": "string", "minLength": 1, "maxLength": 128 },
+          "action": {
+            "type": "string",
+            "enum": ["rename", "archive", "unarchive", "pin", "unpin"]
+          },
+          "title": { "type": "string", "minLength": 1, "maxLength": 256 }
+        }
+      }
+    },
+    {
+      "name": "antigravity.thread.delete",
+      "description": "Permanently delete an Antigravity conversation via the local daemon.",
+      "readOnly": false,
+      "destructive": true,
+      "idempotent": false,
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["threadId"],
+        "properties": {
+          "homeId": { "type": "string", "minLength": 1, "maxLength": 128 },
+          "threadId": { "type": "string", "minLength": 1, "maxLength": 128 }
+        }
+      }
+    }
+  ]
+}
