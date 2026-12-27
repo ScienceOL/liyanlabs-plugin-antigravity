@@ -1,6 +1,16 @@
+import { transformSync } from "@babel/core";
+import transformBlockScoping from "@babel/plugin-transform-block-scoping";
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import vm from "node:vm";
@@ -8,6 +18,71 @@ import vm from "node:vm";
 const toolsRoot = path.dirname(fileURLToPath(import.meta.url));
 const packageRoot = path.dirname(toolsRoot);
 const localRequire = createRequire(path.join(packageRoot, "package.json"));
+const hermesBinaries = {
+  win32: path.join("hermesc", "win64-bin", "hermesc.exe"),
+  darwin: path.join("hermesc", "osx-bin", "hermesc"),
+  linux: path.join("hermesc", "linux64-bin", "hermesc"),
+};
+
+function resolveHermesCompilerPath() {
+  const relativeBinary = hermesBinaries[process.platform];
+  if (!relativeBinary) {
+    return null;
+  }
+  const hermesPackageDir = path.dirname(
+    localRequire.resolve("hermes-compiler/package.json"),
+  );
+  const hermesPath = path.join(hermesPackageDir, relativeBinary);
+  if (!existsSync(hermesPath)) {
+    throw new Error(
+      `Missing hermesc binary for ${process.platform} at ${hermesPath}`,
+    );
+  }
+  return hermesPath;
+}
+
+function verifyNativeHermesBundle(source, bundlePath) {
+  transformSync(source, {
+    babelrc: false,
+    configFile: false,
+    plugins: [[transformBlockScoping, { throwIfClosureRequired: true }]],
+  });
+
+  const hermesPath = resolveHermesCompilerPath();
+  if (!hermesPath) {
+    return;
+  }
+
+  const tempDir = mkdtempSync(path.join(tmpdir(), "antigravity-hermes-verify-"));
+  try {
+    const rawOutPath = path.join(tempDir, "native.raw.hbc");
+    execFileSync(hermesPath, [
+      "-w",
+      "-ferror-limit=1",
+      "-max-diagnostic-width=100",
+      "-emit-binary",
+      "-out",
+      rawOutPath,
+      bundlePath,
+    ]);
+
+    const wrappedInputPath = path.join(tempDir, "native.wrapped.js");
+    const wrappedOutPath = path.join(tempDir, "native.wrapped.hbc");
+    const wrappedSource = `(function(register){"use strict";\n${source}})`;
+    writeFileSync(wrappedInputPath, wrappedSource, "utf8");
+    execFileSync(hermesPath, [
+      "-w",
+      "-ferror-limit=1",
+      "-max-diagnostic-width=100",
+      "-emit-binary",
+      "-out",
+      wrappedOutPath,
+      wrappedInputPath,
+    ]);
+  } finally {
+    rmSync(tempDir, { recursive: true, force: true });
+  }
+}
 
 const webUiExports = {
   getLocale: () => "en",
@@ -79,6 +154,10 @@ export function verifyPlatformBundle(platform, bundlePath) {
   const bytes = readFileSync(bundlePath);
   const source = bytes.toString("utf8");
   const sha256 = createHash("sha256").update(bytes).digest("hex");
+
+  if (platform === "native") {
+    verifyNativeHermesBundle(source, bundlePath);
+  }
 
   let registration = null;
   const appendedStyles = [];
