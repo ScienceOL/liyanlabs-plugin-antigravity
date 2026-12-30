@@ -37,6 +37,15 @@ export interface AntigravityLabels {
   noThreads: string;
   loadMore: string;
   loadEarlier: string;
+  earlierTurnsSuffix: string;
+  emptyThreadHistory: string;
+  stepsGroupLabel: string;
+  commandsCountLabel: string;
+  filesCountLabel: string;
+  toolsCountLabel: string;
+  reasoningCountLabel: string;
+  webSearchesCountLabel: string;
+  subagentsCountLabel: string;
   untitledThread: string;
   moreActions: string;
   rename: string;
@@ -162,6 +171,15 @@ const en: AntigravityLabels = {
   noThreads: "No conversations yet.",
   loadMore: "Load more",
   loadEarlier: "Load earlier turns",
+  earlierTurnsSuffix: "earlier",
+  emptyThreadHistory: "No messages in this conversation yet.",
+  stepsGroupLabel: "steps",
+  commandsCountLabel: "commands",
+  filesCountLabel: "files",
+  toolsCountLabel: "tools",
+  reasoningCountLabel: "thoughts",
+  webSearchesCountLabel: "searches",
+  subagentsCountLabel: "subagents",
   untitledThread: "Untitled thread",
   moreActions: "More actions",
   rename: "Rename",
@@ -291,6 +309,15 @@ const zh: AntigravityLabels = {
   noThreads: "暂无对话。",
   loadMore: "加载更多",
   loadEarlier: "加载更早轮次",
+  earlierTurnsSuffix: "轮更早记录",
+  emptyThreadHistory: "此对话暂无消息记录。",
+  stepsGroupLabel: "步操作",
+  commandsCountLabel: "条命令",
+  filesCountLabel: "个文件",
+  toolsCountLabel: "次工具",
+  reasoningCountLabel: "段思考",
+  webSearchesCountLabel: "次检索",
+  subagentsCountLabel: "个子任务",
   untitledThread: "未命名对话",
   moreActions: "更多操作",
   rename: "重命名",
@@ -420,6 +447,15 @@ const ja: AntigravityLabels = {
   noThreads: "スレッドはまだありません。",
   loadMore: "さらに表示",
   loadEarlier: "以前のターンを読み込む",
+  earlierTurnsSuffix: "件前",
+  emptyThreadHistory: "この会話にはまだメッセージがありません。",
+  stepsGroupLabel: "ステップ",
+  commandsCountLabel: "コマンド",
+  filesCountLabel: "ファイル",
+  toolsCountLabel: "ツール",
+  reasoningCountLabel: "思考",
+  webSearchesCountLabel: "検索",
+  subagentsCountLabel: "サブエージェント",
   untitledThread: "無題のスレッド",
   moreActions: "その他の操作",
   rename: "名前を変更",

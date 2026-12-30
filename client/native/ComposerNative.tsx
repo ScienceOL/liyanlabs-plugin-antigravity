@@ -41,13 +41,18 @@ export function ComposerNative({ model, copy, mode }: ComposerNativeProps) {
       threadRead?.thread.runState === "cancelling");
   const canDispatch = model.daemonRunning;
 
+  const modelList = model.models.data?.models ?? [];
   const defaultModelId = model.models.data?.defaultModel ?? "";
+  const defaultModelLabel =
+    modelList.find((entry) => entry.id === defaultModelId)?.displayName ||
+    defaultModelId ||
+    copy.defaultOption;
   const modelOptions = [
     {
       value: defaultSentinel,
-      label: defaultModelId || copy.defaultOption,
+      label: defaultModelLabel,
     },
-    ...(model.models.data?.models ?? [])
+    ...modelList
       .filter((entry) => entry.id !== defaultModelId)
       .map((entry) => ({
         value: entry.id,

@@ -239,11 +239,21 @@ export function useAntigravityConversation({
         if (!current || current.thread.id !== older.thread.id) return current;
         const seen = new Set(current.turns.map((turn) => turn.id));
         const prepended = older.turns.filter((turn) => !seen.has(turn.id));
+        const mergedTurns = [...prepended, ...current.turns];
+        const nextOffset =
+          prepended.length > 0
+            ? Math.min(currentStart, older.turnOffset, prepended[0].index)
+            : Math.min(currentStart, offset);
+        const nextHasMore =
+          prepended.length > 0
+            ? nextOffset > 0
+            : older.hasMore && nextOffset > 0;
         return {
           ...current,
-          turns: [...prepended, ...current.turns],
-          turnOffset: offset,
-          hasMore: offset > 0,
+          turns: mergedTurns,
+          totalTurns: Math.max(current.totalTurns, older.totalTurns, mergedTurns.length),
+          turnOffset: nextOffset,
+          hasMore: nextHasMore,
         };
       });
     } catch (caught) {

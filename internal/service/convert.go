@@ -190,25 +190,6 @@ func ConvertSingleStep(step daemon.TrajectoryStep, stepIdx int) []ThreadItemDTO 
 				Model:     model,
 				CreatedAt: createdAt,
 			})
-		} else if len(step.PlannerResponse.ToolCalls) > 0 && thinking == "" {
-			names := make([]string, 0, len(step.PlannerResponse.ToolCalls))
-			for _, tc := range step.PlannerResponse.ToolCalls {
-				if name := strings.TrimSpace(tc.Name); name != "" {
-					names = append(names, name)
-				}
-			}
-			if len(names) > 0 {
-				items = append(items, ThreadItemDTO{
-					ID:        fmt.Sprintf("step-%d-plan-tools", stepIdx),
-					StepIndex: stepIdx,
-					Kind:      "tool",
-					Status:    stepStatus,
-					Title:     "Planned tools",
-					Summary:   strings.Join(names, ", "),
-					Model:     model,
-					CreatedAt: createdAt,
-				})
-			}
 		}
 		return items
 
@@ -372,36 +353,7 @@ func ConvertSingleStep(step daemon.TrajectoryStep, stepIdx int) []ThreadItemDTO 
 		}}
 
 	case "CORTEX_STEP_TYPE_GENERIC":
-		title := ""
-		output := ""
-		if step.Generic != nil && step.Generic.Result != nil {
-			if step.Generic.Result.StepRenderInfo != nil {
-				if step.Generic.Result.StepRenderInfo.Hidden && strings.TrimSpace(step.Generic.Result.Output) == "" {
-					return nil
-				}
-				title = strings.TrimSpace(step.Generic.Result.StepRenderInfo.Title)
-			}
-			output = strings.TrimSpace(step.Generic.Result.Output)
-		}
-		if title == "" && step.Metadata.ToolCall != nil {
-			title = strings.TrimSpace(step.Metadata.ToolCall.Name)
-		}
-		if title == "" && output == "" {
-			return nil
-		}
-		if title == "" {
-			title = "Tool step"
-		}
-		return []ThreadItemDTO{{
-			ID:        fmt.Sprintf("step-%d-tool", stepIdx),
-			StepIndex: stepIdx,
-			Kind:      "tool",
-			Status:    stepStatus,
-			Title:     title,
-			Summary:   firstLinePreview(output, 120),
-			Output:    output,
-			CreatedAt: createdAt,
-		}}
+		return convertGenericStep(step, stepIdx, stepStatus, createdAt)
 
 	case "CORTEX_STEP_TYPE_CHECKPOINT",
 		"CORTEX_STEP_TYPE_EPHEMERAL_MESSAGE",
@@ -850,6 +802,45 @@ func ConvertTranscriptEntries(entries []sessions.TranscriptEntry) []ThreadTurnDT
 				CreatedAt: createdAt,
 			})
 
+		case "RUN_COMMAND", "CORTEX_STEP_TYPE_RUN_COMMAND":
+			text := firstNonEmpty(entry.Text, sessions.ExtractEntryText(entry.Content))
+			if text == "" {
+				continue
+			}
+			turn := ensureTurn(createdAt)
+			turn.Items = append(turn.Items, ThreadItemDTO{
+				ID:        fmt.Sprintf("transcript-%d-cmd", stepIdx),
+				StepIndex: stepIdx,
+				Kind:      "command",
+				Status:    "completed",
+				Title:     firstLinePreview(text, 80),
+				Output:    text,
+				CreatedAt: createdAt,
+			})
+
+		case "VIEW_FILE", "CORTEX_STEP_TYPE_VIEW_FILE", "CODE_ACTION", "CORTEX_STEP_TYPE_CODE_ACTION":
+			text := firstNonEmpty(entry.Text, sessions.ExtractEntryText(entry.Content))
+			if text == "" {
+				continue
+			}
+			kind := "file_view"
+			title := "View file"
+			if strings.Contains(kindKey, "CODE_ACTION") {
+				kind = "code_edit"
+				title = "Code edit"
+			}
+			turn := ensureTurn(createdAt)
+			turn.Items = append(turn.Items, ThreadItemDTO{
+				ID:        fmt.Sprintf("transcript-%d-file", stepIdx),
+				StepIndex: stepIdx,
+				Kind:      kind,
+				Status:    "completed",
+				Title:     title,
+				Summary:   firstLinePreview(text, 120),
+				Output:    text,
+				CreatedAt: createdAt,
+			})
+
 		case "CHECKPOINT":
 			continue
 		}
@@ -945,20 +936,6 @@ func updateTurnStatus(turn *ThreadTurnDTO, stepStatus string) {
 			turn.Status = "cancelled"
 		}
 	}
-}
-
-func firstLinePreview(raw string, maxLen int) string {
-	trimmed := strings.TrimSpace(raw)
-	if trimmed == "" {
-		return ""
-	}
-	if nl := strings.IndexAny(trimmed, "\r\n"); nl >= 0 {
-		trimmed = strings.TrimSpace(trimmed[:nl])
-	}
-	if maxLen > 0 && len(trimmed) > maxLen {
-		return shrinkText(trimmed, maxLen)
-	}
-	return trimmed
 }
 
 func firstNonEmpty(values ...string) string {

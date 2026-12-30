@@ -383,25 +383,23 @@ func (svc *Service) handleThreadRead(ctx context.Context, rawArgs json.RawMessag
 	)
 
 	if running {
-		stepsResp, stepsErr := client.GetCascadeTrajectorySteps(ctx, threadID, 0)
-		if stepsErr == nil {
-			source = "daemon"
-			totalSteps = len(stepsResp.Steps)
-			allTurns, approvals, trajectoryID = ConvertTrajectorySteps(stepsResp.Steps, "")
-			if metaResp, metaErr := client.GetCascadeTrajectoryGeneratorMetadata(ctx, threadID, 0); metaErr == nil {
-				contextUsage = extractContextUsage(metaResp)
-			}
-			if !foundSummary {
-				if liveConv, ok := findLiveConversation(ctx, client, threadID); ok {
-					summary = liveConversationToDTO(home.HomeID, liveConv, projectByID)
+		if snap, ok := svc.loadDaemonThreadSnapshot(ctx, client, home.HomeID, threadID, params.TurnOffset != nil, summary.RunState); ok {
+			source = snap.source
+			totalSteps = snap.totalSteps
+			allTurns = snap.turns
+			approvals = snap.approvals
+			trajectoryID = snap.trajectoryID
+			contextUsage = snap.contextUsage
+			if snap.liveConv != nil {
+				if !foundSummary {
+					summary = liveConversationToDTO(home.HomeID, *snap.liveConv, projectByID)
 					foundSummary = true
+				} else {
+					mergeLiveConversation(&summary, *snap.liveConv, projectByID)
 				}
-			} else if liveConv, ok := findLiveConversation(ctx, client, threadID); ok {
-				mergeLiveConversation(&summary, liveConv, projectByID)
 			}
 		}
 	}
-
 	if source == "" {
 		entries, transErr := sessions.ReadTranscript(home.Path, threadID)
 		if transErr == nil {
@@ -455,8 +453,13 @@ func (svc *Service) handleThreadRead(ctx context.Context, rawArgs json.RawMessag
 			end = totalTurns
 		}
 	}
-	pagedTurns := make([]ThreadTurnDTO, 0, end-start)
-	pagedTurns = append(pagedTurns, allTurns[start:end]...)
+	modelLookup, _ := svc.modelNames.get(home.HomeID)
+	pagedTurns := cloneTurnsWithModelNames(allTurns[start:end], modelLookup)
+	if contextUsage != nil && contextUsage.ModelDisplayName == "" && contextUsage.Model != "" {
+		if display := resolvePlaceholderModel(contextUsage.Model, modelLookup); display != contextUsage.Model {
+			contextUsage.ModelDisplayName = display
+		}
+	}
 	hasMore := start > 0
 
 	activeTurnID := ""
@@ -781,6 +784,7 @@ func (svc *Service) handleModelsList(ctx context.Context, rawArgs json.RawMessag
 		models[0].IsDefault = true
 	}
 
+	svc.modelNames.put(home.HomeID, models)
 	return ModelsListDTO{
 		HomeID:        home.HomeID,
 		DaemonRunning: true,

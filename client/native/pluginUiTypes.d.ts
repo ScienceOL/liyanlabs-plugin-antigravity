@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { ReactNode, Ref } from "react";
 
 export function getLocale(): string;
 
@@ -29,11 +29,18 @@ export interface TextProps {
   numberOfLines?: number;
   selectable?: boolean;
   accessibilityRole?: string;
+  onPress?: () => void;
 }
 
 export function Text(props: TextProps): ReactNode;
 
+export interface ScrollViewHandle {
+  scrollTo?: (options: { x?: number; y?: number; animated?: boolean }) => void;
+  scrollToEnd?: (options?: { animated?: boolean }) => void;
+}
+
 export interface ScrollViewProps {
+  ref?: Ref<ScrollViewHandle>;
   style?: StyleValue;
   contentContainerStyle?: StyleValue;
   horizontal?: boolean;

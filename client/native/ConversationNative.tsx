@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Button,
   Pressable,
@@ -9,9 +9,19 @@ import {
   spacing,
   typography,
   useThemeColors,
+  type ScrollViewHandle,
 } from "@liyanlabs/plugin-ui";
 import type { AntigravityThreadItem } from "../shared/contract";
 import type { AntigravityWorkspaceModel } from "../shared/hooks";
+import {
+  formatFileViewSummary,
+  formatStructuredDetail,
+  formatSubagentPreview,
+  formatToolPreview,
+  formatTraceGroupSummary,
+  groupTurnItems,
+  singleLinePreview,
+} from "../shared/traceGroup";
 import {
   folderBaseName,
   runStateLabel,
@@ -19,24 +29,11 @@ import {
 } from "../shared/translations";
 import { ApprovalCardNative } from "./ApprovalCardNative";
 import { ComposerNative } from "./ComposerNative";
+import { MarkdownNative } from "./MarkdownNative";
 
 interface ConversationNativeProps {
   model: AntigravityWorkspaceModel;
   copy: AntigravityLabels;
-}
-
-function singleLine(text: string | undefined): string {
-  if (!text) return "";
-  return text.replace(/\s+/g, " ").trim();
-}
-
-function formatStructured(value: unknown): string {
-  if (typeof value === "string") return value;
-  try {
-    return JSON.stringify(value, null, 2);
-  } catch {
-    return String(value);
-  }
 }
 
 function kindLabelFor(
@@ -63,6 +60,90 @@ function kindLabelFor(
     default:
       return copy.toolTitle;
   }
+}
+
+function isProseTrace(kind: AntigravityThreadItem["kind"]): boolean {
+  return (
+    kind === "reasoning" ||
+    kind === "web_search" ||
+    kind === "question" ||
+    kind === "subagent"
+  );
+}
+
+function isMonoPreviewKind(kind: AntigravityThreadItem["kind"]): boolean {
+  return (
+    kind === "command" ||
+    kind === "code_edit" ||
+    kind === "file_view" ||
+    kind === "tool"
+  );
+}
+
+function formatNativePreview(item: AntigravityThreadItem): string {
+  if (item.kind === "command") {
+    return singleLinePreview(item.command ?? item.title);
+  }
+  if (item.kind === "file_view") {
+    const base = item.filePath ? folderBaseName(item.filePath) : item.title;
+    return formatFileViewSummary(base, item.summary);
+  }
+  if (item.kind === "code_edit") {
+    return item.filePath ? folderBaseName(item.filePath) : (item.title ?? "");
+  }
+  if (item.kind === "web_search") {
+    return singleLinePreview(item.query ?? item.title ?? item.summary);
+  }
+  if (item.kind === "reasoning") {
+    return singleLinePreview(item.summary ?? item.text);
+  }
+  if (item.kind === "subagent") {
+    return formatSubagentPreview(item);
+  }
+  if (item.kind === "tool") {
+    return formatToolPreview(item);
+  }
+  return singleLinePreview(item.summary ?? item.text ?? item.title);
+}
+
+function formatNativeDetailBody(item: AntigravityThreadItem): string {
+  if (item.kind === "command") {
+    return [
+      item.command ? `$ ${item.command}` : "",
+      item.cwd ?? "",
+      item.output ?? "",
+    ]
+      .filter(Boolean)
+      .join("\n");
+  }
+  if (item.kind === "tool") {
+    return [
+      item.arguments !== undefined ? formatStructuredDetail(item.arguments) : "",
+      item.result !== undefined ? formatStructuredDetail(item.result) : "",
+      item.text ?? "",
+      item.output ?? "",
+    ]
+      .filter(Boolean)
+      .join("\n");
+  }
+  if (item.kind === "file_view") {
+    return [
+      item.filePath
+        ? item.summary
+          ? `${item.filePath} · ${item.summary}`
+          : item.filePath
+        : "",
+      item.text ?? item.output ?? "",
+    ]
+      .filter(Boolean)
+      .join("\n");
+  }
+  return [
+    item.filePath ?? "",
+    item.diff ?? item.output ?? item.text ?? item.summary ?? "",
+  ]
+    .filter(Boolean)
+    .join("\n");
 }
 
 function TurnItemNative({
@@ -94,11 +175,7 @@ function TurnItemNative({
   }
 
   if (item.kind === "assistant_message") {
-    return (
-      <Text selectable style={[typography.body, { color: colors.text }]}>
-        {item.text ?? ""}
-      </Text>
-    );
+    return <MarkdownNative text={item.text ?? ""} />;
   }
 
   if (item.kind === "error") {
@@ -117,16 +194,9 @@ function TurnItemNative({
   }
 
   const kindLabel = kindLabelFor(copy, item.kind);
-  const previewText =
-    item.kind === "command"
-      ? singleLine(item.command ?? item.title)
-      : item.kind === "code_edit" || item.kind === "file_view"
-        ? item.filePath
-          ? folderBaseName(item.filePath)
-          : (item.title ?? "")
-        : item.kind === "web_search"
-          ? singleLine(item.query ?? item.title)
-          : singleLine(item.title ?? item.summary ?? item.text);
+  const previewText = formatNativePreview(item);
+  const detailBody = formatNativeDetailBody(item);
+  const expandable = Boolean(detailBody);
 
   const statusText =
     item.kind === "command" && item.exitCode !== undefined
@@ -138,91 +208,138 @@ function TurnItemNative({
         ? `+${item.additions ?? 0} -${item.deletions ?? 0}`
         : (item.status ?? "");
 
-  const detailBody =
-    item.kind === "command"
-      ? [
-          item.command ? `$ ${item.command}` : "",
-          item.cwd ?? "",
-          item.output ?? "",
-        ]
-          .filter(Boolean)
-          .join("\n")
-      : item.kind === "tool"
-        ? [
-            item.arguments !== undefined ? formatStructured(item.arguments) : "",
-            item.result !== undefined ? formatStructured(item.result) : "",
-            item.text ?? "",
-            item.output ?? "",
-          ]
-            .filter(Boolean)
-            .join("\n")
-        : [
-            item.filePath ?? "",
-            item.diff ?? item.output ?? item.text ?? item.summary ?? "",
-          ]
-            .filter(Boolean)
-            .join("\n");
+  const previewStyle = isMonoPreviewKind(item.kind)
+    ? [typography.footnote, styles.tracePreviewMono, { color: colors.textTertiary }]
+    : [typography.footnote, styles.tracePreviewProse, { color: colors.textTertiary }];
+
+  const headerContent = (
+    <>
+      <Text style={[typography.caption, { color: colors.textTertiary }]}>
+        {expandable ? (expanded ? "▾" : "▸") : "•"}
+      </Text>
+      <Text style={[typography.caption, { color: colors.textSecondary }]}>
+        {kindLabel}
+      </Text>
+      {previewText ? (
+        <Text numberOfLines={1} style={previewStyle}>
+          {previewText}
+        </Text>
+      ) : null}
+      {statusText ? (
+        <Text
+          style={[
+            typography.footnote,
+            {
+              color:
+                item.kind === "command" && item.exitCode === 0
+                  ? colors.success
+                  : item.kind === "command" &&
+                      item.exitCode !== undefined &&
+                      item.exitCode !== 0
+                    ? colors.error
+                    : colors.textTertiary,
+            },
+          ]}
+        >
+          {statusText}
+        </Text>
+      ) : null}
+    </>
+  );
+
+  return (
+    <View style={styles.smallGap}>
+      {expandable ? (
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => setExpanded((current) => !current)}
+          style={styles.traceTrigger}
+        >
+          {headerContent}
+        </Pressable>
+      ) : (
+        <View style={styles.traceTrigger}>{headerContent}</View>
+      )}
+
+      {expanded && detailBody ? (
+        isProseTrace(item.kind) ? (
+          <View
+            style={[
+              styles.proseNote,
+              {
+                backgroundColor: colors.surfaceRaised,
+                borderColor: colors.separator,
+              },
+            ]}
+          >
+            <MarkdownNative text={detailBody} />
+          </View>
+        ) : (
+          <Text
+            selectable
+            style={[
+              styles.code,
+              {
+                backgroundColor: colors.surfaceRaised,
+                borderColor: colors.separator,
+                color: colors.textSecondary,
+              },
+            ]}
+          >
+            {detailBody}
+          </Text>
+        )
+      ) : null}
+    </View>
+  );
+}
+
+function TraceGroupNative({
+  items,
+  copy,
+}: {
+  items: readonly AntigravityThreadItem[];
+  copy: AntigravityLabels;
+}) {
+  const { colors } = useThemeColors();
+  const [expanded, setExpanded] = useState(false);
+  const summary = useMemo(
+    () => formatTraceGroupSummary(items, copy),
+    [items, copy],
+  );
 
   return (
     <View style={styles.smallGap}>
       <Pressable
         accessibilityRole="button"
-        onPress={() => detailBody && setExpanded((current) => !current)}
+        onPress={() => setExpanded((current) => !current)}
         style={styles.traceTrigger}
       >
         <Text style={[typography.caption, { color: colors.textTertiary }]}>
           {expanded ? "▾" : "▸"}
         </Text>
         <Text style={[typography.caption, { color: colors.textSecondary }]}>
-          {kindLabel}
+          {items.length} {copy.stepsGroupLabel}
         </Text>
-        {previewText ? (
+        {summary ? (
           <Text
             numberOfLines={1}
             style={[
               typography.footnote,
-              styles.tracePreview,
+              styles.tracePreviewProse,
               { color: colors.textTertiary },
             ]}
           >
-            {previewText}
-          </Text>
-        ) : null}
-        {statusText ? (
-          <Text
-            style={[
-              typography.footnote,
-              {
-                color:
-                  item.kind === "command" && item.exitCode === 0
-                    ? colors.success
-                    : item.kind === "command" &&
-                        item.exitCode !== undefined &&
-                        item.exitCode !== 0
-                      ? colors.error
-                      : colors.textTertiary,
-              },
-            ]}
-          >
-            {statusText}
+            {summary}
           </Text>
         ) : null}
       </Pressable>
-
-      {expanded && detailBody ? (
-        <Text
-          selectable
-          style={[
-            styles.code,
-            {
-              backgroundColor: colors.surfaceRaised,
-              borderColor: colors.separator,
-              color: colors.textSecondary,
-            },
-          ]}
-        >
-          {detailBody}
-        </Text>
+      {expanded ? (
+        <View style={[styles.groupList, { borderLeftColor: colors.separator }]}>
+          {items.map((item) => (
+            <TurnItemNative key={item.id} item={item} copy={copy} />
+          ))}
+        </View>
       ) : null}
     </View>
   );
@@ -231,10 +348,30 @@ function TurnItemNative({
 export function ConversationNative({ model, copy }: ConversationNativeProps) {
   const { colors } = useThemeColors();
   const threadRead = model.conversation.threadRead;
+  const scrollRef = useRef<ScrollViewHandle | null>(null);
+  const lastScrolledThreadRef = useRef<string | null>(null);
+  const threadId = threadRead?.thread.id ?? null;
+  const turns = threadRead?.turns ?? [];
+
+  useEffect(() => {
+    if (!threadId || turns.length === 0) return;
+    if (lastScrolledThreadRef.current === threadId) return;
+    lastScrolledThreadRef.current = threadId;
+    const timer = setTimeout(() => {
+      scrollRef.current?.scrollToEnd?.({ animated: false });
+    }, 30);
+    return () => clearTimeout(timer);
+  }, [threadId, turns.length]);
+
+  const remainingEarlier =
+    threadRead && threadRead.hasMore
+      ? Math.max(0, threadRead.turnOffset)
+      : 0;
 
   return (
     <View style={styles.fill}>
       <ScrollView
+        ref={scrollRef}
         style={styles.fill}
         contentContainerStyle={styles.content}
         keyboardShouldPersistTaps="handled"
@@ -259,28 +396,60 @@ export function ConversationNative({ model, copy }: ConversationNativeProps) {
             loading={model.conversation.loadingEarlier}
             onPress={() => void model.conversation.loadEarlierTurns()}
           >
-            {copy.loadEarlier}
+            {remainingEarlier > 0
+              ? `${copy.loadEarlier} (${remainingEarlier} ${copy.earlierTurnsSuffix})`
+              : copy.loadEarlier}
           </Button>
         ) : null}
 
-        {threadRead?.turns.map((turn) => (
-          <View key={turn.id} style={styles.sectionGap}>
-            {turn.items.map((item) => (
-              <TurnItemNative key={item.id} item={item} copy={copy} />
-            ))}
-            {turn.status === "running" || turn.status === "cancelling" ? (
-              <Text
-                style={[typography.footnote, { color: colors.textTertiary }]}
-              >
-                {runStateLabel(
-                  copy,
-                  turn.status === "cancelling" ? "cancelling" : "running",
-                )}
-                …
-              </Text>
-            ) : null}
-          </View>
-        ))}
+        {threadRead &&
+        !model.conversation.loading &&
+        turns.length === 0 &&
+        threadRead.pendingApprovals.length === 0 ? (
+          <Text
+            style={[
+              typography.caption,
+              styles.emptyState,
+              { color: colors.textTertiary },
+            ]}
+          >
+            {copy.emptyThreadHistory}
+          </Text>
+        ) : null}
+
+        {turns.map((turn) => {
+          const segments = groupTurnItems(turn.items);
+          return (
+            <View key={turn.id} style={styles.sectionGap}>
+              {segments.map((segment) =>
+                segment.kind === "trace_group" ? (
+                  <TraceGroupNative
+                    key={segment.id}
+                    items={segment.items}
+                    copy={copy}
+                  />
+                ) : (
+                  <TurnItemNative
+                    key={segment.item.id}
+                    item={segment.item}
+                    copy={copy}
+                  />
+                ),
+              )}
+              {turn.status === "running" || turn.status === "cancelling" ? (
+                <Text
+                  style={[typography.footnote, { color: colors.textTertiary }]}
+                >
+                  {runStateLabel(
+                    copy,
+                    turn.status === "cancelling" ? "cancelling" : "running",
+                  )}
+                  …
+                </Text>
+              ) : null}
+            </View>
+          );
+        })}
 
         {threadRead
           ? threadRead.pendingApprovals.map((approval) => (
@@ -327,9 +496,28 @@ const styles = StyleSheet.create({
     gap: 6,
     paddingVertical: 4,
   },
-  tracePreview: {
+  tracePreviewMono: {
     flex: 1,
     fontFamily: "monospace",
+  },
+  tracePreviewProse: {
+    flex: 1,
+  },
+  proseNote: {
+    padding: spacing.sm,
+    borderRadius: 8,
+    borderWidth: 1,
+    marginLeft: spacing.md,
+  },
+  groupList: {
+    marginLeft: spacing.sm,
+    paddingLeft: spacing.sm,
+    borderLeftWidth: 1,
+    gap: spacing.xs,
+  },
+  emptyState: {
+    textAlign: "center",
+    paddingVertical: spacing.lg,
   },
   code: {
     fontFamily: "monospace",

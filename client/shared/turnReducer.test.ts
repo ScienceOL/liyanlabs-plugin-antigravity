@@ -1,3 +1,4 @@
+import type { AntigravityThreadRead } from "./contract";
 import { describe, expect, it } from "vitest";
 import { appendOptimisticTurn, applyPollEvents } from "./turnReducer";
 
@@ -95,5 +96,48 @@ describe("antigravity turnReducer", () => {
     expect(waiting.turnFinished).toBe(false);
     expect(waiting.thread?.pendingApprovals).toHaveLength(1);
     expect(waiting.thread?.turns[0]?.status).toBe("waiting");
+  });
+
+  it("assigns monotonic turn index on tail-sliced threads", () => {
+    const sliced: AntigravityThreadRead = {
+      homeId: "home-1",
+      daemonRunning: true,
+      source: "daemon",
+      thread: {
+        id: "conv-long",
+        homeId: "home-1",
+        title: "Long",
+        runState: "idle",
+        archived: false,
+        pinned: false,
+        source: "daemon",
+      },
+      turns: [
+        {
+          id: "turn-64",
+          index: 63,
+          status: "completed",
+          items: [
+            { id: "u-64", kind: "user_message", text: "Last" },
+            { id: "a-64", kind: "assistant_message", text: "Reply" },
+          ],
+        },
+      ],
+      totalTurns: 64,
+      turnOffset: 63,
+      hasMore: true,
+      totalSteps: 2058,
+      pendingApprovals: [],
+      cursor: 10,
+    };
+
+    const next = appendOptimisticTurn(sliced, {
+      homeId: "home-1",
+      threadId: "conv-long",
+      prompt: "Follow up",
+      cursor: 10,
+    });
+    expect(next.turns[next.turns.length - 1]?.index).toBe(64);
+    expect(next.totalTurns).toBe(65);
   });
 });

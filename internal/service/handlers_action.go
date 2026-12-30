@@ -168,6 +168,7 @@ func (svc *Service) handleTurnSend(ctx context.Context, rawArgs json.RawMessage)
 		return TurnStartResultDTO{}, err
 	}
 	svc.streamHub.Ensure(client, home.HomeID, threadID)
+	svc.readCache.invalidate(home.HomeID, threadID)
 	svc.streamHub.ResetStatusForNewTurn(home.HomeID, threadID)
 	var cursor int64
 	if snap, ok := svc.streamHub.Peek(home.HomeID, threadID); ok {
@@ -211,6 +212,7 @@ func (svc *Service) handleTurnCancel(ctx context.Context, rawArgs json.RawMessag
 	}); err != nil {
 		return TurnCancelResultDTO{}, err
 	}
+	svc.readCache.invalidate(home.HomeID, threadID)
 	return TurnCancelResultDTO{
 		HomeID:    home.HomeID,
 		ThreadID:  threadID,
@@ -329,6 +331,7 @@ func (svc *Service) handleApprovalRespond(ctx context.Context, rawArgs json.RawM
 	}); err != nil {
 		return ApprovalRespondResultDTO{}, err
 	}
+	svc.readCache.invalidate(home.HomeID, threadID)
 	return ApprovalRespondResultDTO{
 		HomeID:     home.HomeID,
 		ThreadID:   threadID,
@@ -439,6 +442,7 @@ func (svc *Service) handleThreadDelete(ctx context.Context, rawArgs json.RawMess
 	if err := client.DeleteConversation(ctx, threadID); err != nil {
 		return ThreadDeleteResultDTO{}, err
 	}
+	svc.readCache.invalidate(home.HomeID, threadID)
 	return ThreadDeleteResultDTO{
 		HomeID:   home.HomeID,
 		ThreadID: threadID,

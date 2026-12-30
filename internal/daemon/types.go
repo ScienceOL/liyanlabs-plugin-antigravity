@@ -402,13 +402,54 @@ type AskQuestionItem struct {
 	Options       []AskQuestionOption `json:"options,omitempty"`
 }
 
+type StepRenderTitleFile struct {
+	URI        string    `json:"uri,omitempty"`
+	StartLine  int       `json:"startLine,omitempty"`
+	EndLine    int       `json:"endLine,omitempty"`
+	TotalLines int       `json:"totalLines,omitempty"`
+	TotalBytes FlexInt64 `json:"totalBytes,omitempty"`
+}
+
+type StepRenderTitleAgent struct {
+	ConversationID string `json:"conversationId,omitempty"`
+	Title          string `json:"title,omitempty"`
+	Subtitle       string `json:"subtitle,omitempty"`
+}
+
+type StepRenderTitlePart struct {
+	Text  string                `json:"text,omitempty"`
+	File  *StepRenderTitleFile  `json:"file,omitempty"`
+	Agent *StepRenderTitleAgent `json:"agent,omitempty"`
+}
+
+type StepRenderTerminalBlock struct {
+	Command  string `json:"command,omitempty"`
+	CWD      string `json:"cwd,omitempty"`
+	ExitCode *int   `json:"exitCode,omitempty"`
+	Output   string `json:"output,omitempty"`
+}
+
+type StepRenderContentBlock struct {
+	Markdown string                   `json:"markdown,omitempty"`
+	Terminal *StepRenderTerminalBlock `json:"terminal,omitempty"`
+}
+
+type StepRenderInfo struct {
+	Title          string                   `json:"title,omitempty"`
+	TitlePrefix    string                   `json:"titlePrefix,omitempty"`
+	Hidden         bool                     `json:"hidden,omitempty"`
+	Markdown       string                   `json:"markdown,omitempty"`
+	AggregationKey string                   `json:"aggregationKey,omitempty"`
+	TitleParts     []StepRenderTitlePart    `json:"titleParts,omitempty"`
+	ContentBlocks  []StepRenderContentBlock `json:"contentBlocks,omitempty"`
+}
+
 type StepGeneric struct {
+	Args   any `json:"args,omitempty"`
 	Result *struct {
-		StepRenderInfo *struct {
-			Title  string `json:"title,omitempty"`
-			Hidden bool   `json:"hidden,omitempty"`
-		} `json:"stepRenderInfo,omitempty"`
-		Output string `json:"output,omitempty"`
+		StepRenderInfo *StepRenderInfo `json:"stepRenderInfo,omitempty"`
+		Output         string          `json:"output,omitempty"`
+		Result         any             `json:"result,omitempty"`
 	} `json:"result,omitempty"`
 }
 

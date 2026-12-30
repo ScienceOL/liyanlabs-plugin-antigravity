@@ -12,19 +12,21 @@ func BoundThreadReadDTO(dto ThreadReadDTO) ThreadReadDTO {
 	if encodedSize(dto) <= MaxPayloadBytes {
 		return dto
 	}
-	shrinkTurns(&dto, 2048, 1024, 512)
+	// Step 1: Compact verbose trace payloads first while preserving user/assistant prose.
+	compactTraceDetails(&dto, 4096, 2048, 1024)
 	if encodedSize(dto) <= MaxPayloadBytes {
 		return dto
 	}
-	for len(dto.Turns) > 1 && encodedSize(dto) > MaxPayloadBytes {
-		dto.Turns = dto.Turns[1:]
-		dto.TurnOffset++
-		dto.HasMore = true
-	}
+	compactTraceDetails(&dto, 1024, 512, 0)
 	if encodedSize(dto) <= MaxPayloadBytes {
 		return dto
 	}
-	shrinkTurns(&dto, 512, 256, 0)
+	// Step 2: Drop oldest turns in O(N) while keeping newest turns intact and updating TurnOffset/HasMore.
+	dropOldestTurnsToFit(&dto, MaxPayloadBytes)
+	if encodedSize(dto) <= MaxPayloadBytes {
+		return dto
+	}
+	// Step 3: Compact pending approval diffs and trim middle trace items within the single remaining turn.
 	for idx := range dto.PendingApprovals {
 		dto.PendingApprovals[idx].Diff = shrinkText(dto.PendingApprovals[idx].Diff, 2048)
 		dto.PendingApprovals[idx].Summary = shrinkText(dto.PendingApprovals[idx].Summary, 512)
@@ -32,29 +34,35 @@ func BoundThreadReadDTO(dto ThreadReadDTO) ThreadReadDTO {
 	if encodedSize(dto) <= MaxPayloadBytes || len(dto.Turns) == 0 {
 		return dto
 	}
-	items := dto.Turns[0].Items
-	for len(items) > 2 && encodedSize(dto) > MaxPayloadBytes {
-		dropCount := max(1, len(items)/4)
-		if len(items)-dropCount < 2 {
-			dropCount = len(items) - 2
-		}
-		trimmed := make([]ThreadItemDTO, 0, len(items)-dropCount)
-		trimmed = append(trimmed, items[0])
-		trimmed = append(trimmed, items[1+dropCount:]...)
-		items = trimmed
-		dto.Turns[0].Items = items
-		dto.HasMore = true
+	trimSingleTurnTraces(&dto, MaxPayloadBytes)
+	if encodedSize(dto) <= MaxPayloadBytes {
+		return dto
 	}
-	if encodedSize(dto) > MaxPayloadBytes {
-		shrinkTurns(&dto, 256, 128, 0)
+	// Step 4: Last resort — only shrink user/assistant prose if a single turn still exceeds budget.
+	shrinkMessageText(&dto, 4096)
+	if encodedSize(dto) <= MaxPayloadBytes {
+		return dto
 	}
+	compactTraceDetails(&dto, 256, 128, 0)
+	shrinkMessageText(&dto, 1024)
+	if encodedSize(dto) <= MaxPayloadBytes {
+		return dto
+	}
+	shrinkMessageText(&dto, 256)
 	return dto
 }
 
-func shrinkTurns(dto *ThreadReadDTO, textLimit int, detailLimit int, argsLimit int) {
+func isProseKind(kind string) bool {
+	return kind == "user_message" || kind == "assistant_message"
+}
+
+func compactTraceDetails(dto *ThreadReadDTO, textLimit int, detailLimit int, argsLimit int) {
 	for turnIdx := range dto.Turns {
 		for itemIdx := range dto.Turns[turnIdx].Items {
 			item := &dto.Turns[turnIdx].Items[itemIdx]
+			if isProseKind(item.Kind) {
+				continue
+			}
 			item.Text = shrinkText(item.Text, textLimit)
 			item.Summary = shrinkText(item.Summary, detailLimit)
 			item.Output = shrinkText(item.Output, detailLimit)
@@ -65,6 +73,94 @@ func shrinkTurns(dto *ThreadReadDTO, textLimit int, detailLimit int, argsLimit i
 				item.Arguments = nil
 			}
 		}
+	}
+}
+
+func shrinkMessageText(dto *ThreadReadDTO, textLimit int) {
+	for turnIdx := range dto.Turns {
+		for itemIdx := range dto.Turns[turnIdx].Items {
+			item := &dto.Turns[turnIdx].Items[itemIdx]
+			if !isProseKind(item.Kind) {
+				continue
+			}
+			item.Text = shrinkText(item.Text, textLimit)
+			item.Output = shrinkText(item.Output, textLimit)
+		}
+	}
+}
+
+func dropOldestTurnsToFit(dto *ThreadReadDTO, budget int) {
+	if len(dto.Turns) <= 1 {
+		return
+	}
+	shell := *dto
+	shell.Turns = nil
+	shell.HasMore = true
+	baseSize := encodedSize(shell) + 16
+	sizes := make([]int, len(dto.Turns))
+	total := baseSize
+	for i := range dto.Turns {
+		sizes[i] = encodedSize(dto.Turns[i]) + 1
+		total += sizes[i]
+	}
+	drop := 0
+	for drop < len(dto.Turns)-1 && total > budget {
+		total -= sizes[drop]
+		drop++
+	}
+	if drop > 0 {
+		dto.Turns = dto.Turns[drop:]
+		dto.TurnOffset += drop
+		dto.HasMore = true
+	}
+	for len(dto.Turns) > 1 && encodedSize(*dto) > budget {
+		dto.Turns = dto.Turns[1:]
+		dto.TurnOffset++
+		dto.HasMore = true
+	}
+}
+
+func trimSingleTurnTraces(dto *ThreadReadDTO, budget int) {
+	if len(dto.Turns) == 0 {
+		return
+	}
+	items := dto.Turns[0].Items
+	if len(items) <= 2 {
+		return
+	}
+	traceIndices := make([]int, 0, len(items))
+	for i, item := range items {
+		if !isProseKind(item.Kind) {
+			traceIndices = append(traceIndices, i)
+		}
+	}
+	if len(traceIndices) > 0 {
+		dropSet := make(map[int]bool, len(traceIndices))
+		for len(traceIndices) > 0 && encodedSize(*dto) > budget {
+			removeCount := max(1, len(traceIndices)/3)
+			for _, idx := range traceIndices[:removeCount] {
+				dropSet[idx] = true
+			}
+			traceIndices = traceIndices[removeCount:]
+			filtered := make([]ThreadItemDTO, 0, len(items)-len(dropSet))
+			for i, item := range items {
+				if !dropSet[i] {
+					filtered = append(filtered, item)
+				}
+			}
+			dto.Turns[0].Items = filtered
+		}
+	}
+	for len(dto.Turns[0].Items) > 2 && encodedSize(*dto) > budget {
+		cur := dto.Turns[0].Items
+		dropCount := max(1, len(cur)/4)
+		if len(cur)-dropCount < 2 {
+			dropCount = len(cur) - 2
+		}
+		trimmed := make([]ThreadItemDTO, 0, len(cur)-dropCount)
+		trimmed = append(trimmed, cur[0])
+		trimmed = append(trimmed, cur[1+dropCount:]...)
+		dto.Turns[0].Items = trimmed
 	}
 }
 

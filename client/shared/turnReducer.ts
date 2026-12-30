@@ -60,7 +60,8 @@ export function applyPollEvents(
           turn.items.some((item) => item.id === event.item!.id),
         );
         if (!alreadyExists) {
-          const idx = turns.length;
+          const idx =
+            turns.length > 0 ? turns[turns.length - 1]!.index + 1 : 0;
           turns.push({
             id: `turn-${idx + 1}`,
             index: idx,
@@ -130,7 +131,11 @@ export function applyPollEvents(
         updatedAt: new Date().toISOString(),
       },
       turns,
-      totalTurns: Math.max(current.totalTurns, turns.length),
+      totalTurns: Math.max(
+        current.totalTurns,
+        turns.length > 0 ? turns[turns.length - 1]!.index + 1 : 0,
+        turns.length,
+      ),
       activeTurnId,
       pendingApprovals: poll.pendingApprovals,
       contextUsage: nextContextUsage,
@@ -155,7 +160,13 @@ export function appendOptimisticTurn(
   },
 ): AntigravityThreadRead {
   const nowIso = new Date().toISOString();
-  const nextIndex = current ? current.turns.length : 0;
+  const lastLoadedIndex =
+    current && current.turns.length > 0
+      ? current.turns[current.turns.length - 1].index + 1
+      : 0;
+  const nextIndex = current
+    ? Math.max(current.totalTurns, lastLoadedIndex, current.turns.length)
+    : 0;
   const turnId = `optimistic-turn-${nextIndex + 1}-${Date.now()}`;
   const nextTurn: AntigravityThreadTurn = {
     id: turnId,
@@ -184,7 +195,7 @@ export function appendOptimisticTurn(
         updatedAt: nowIso,
       },
       turns,
-      totalTurns: Math.max(current.totalTurns, turns.length),
+      totalTurns: Math.max(current.totalTurns + 1, nextIndex + 1, turns.length),
       activeTurnId: turnId,
       cursor: Math.max(current.cursor, input.cursor),
     };

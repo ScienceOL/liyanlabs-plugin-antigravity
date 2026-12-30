@@ -344,7 +344,9 @@ export function ComposerBar({ model, copy, mode }: ComposerBarProps) {
                   setOpenMenu(null);
                 }}
               >
-                {defaultModelId || copy.defaultOption}
+                {modelList.find((entry) => entry.id === defaultModelId)?.displayName ||
+                  defaultModelId ||
+                  copy.defaultOption}
               </button>
               {modelList
                 .filter((entry) => entry.id !== defaultModelId)

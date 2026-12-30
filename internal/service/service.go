@@ -43,8 +43,10 @@ type Service struct {
 	homesCachedUntil time.Time
 	homesCacheTTL    time.Duration
 
-	clientMu sync.Mutex
-	clients  map[string]*cachedDaemonClient
+	clientMu   sync.Mutex
+	clients    map[string]*cachedDaemonClient
+	readCache  *threadReadCache
+	modelNames *modelDisplayCache
 }
 
 func New(opts Options) *Service {
@@ -63,6 +65,8 @@ func New(opts Options) *Service {
 		streamHub:       daemon.NewStreamHub(opts.StreamIdleTTL),
 		homesCacheTTL:   homesTTL,
 		clients:         map[string]*cachedDaemonClient{},
+		readCache:       newThreadReadCache(),
+		modelNames:      newModelDisplayCache(),
 	}
 }
 

@@ -1,24 +1,43 @@
 import { useState, type ReactNode } from "react";
 import type { AntigravityThreadItem } from "../shared/contract";
+import {
+  formatFileViewSummary,
+  formatStructuredDetail,
+  formatSubagentPreview,
+  formatToolPreview,
+  formatTraceGroupSummary,
+  singleLinePreview,
+} from "../shared/traceGroup";
 import { folderBaseName, type AntigravityLabels } from "../shared/translations";
+import { MarkdownText } from "./MarkdownText";
 
 interface TurnItemViewProps {
   item: AntigravityThreadItem;
   copy: AntigravityLabels;
 }
 
-function formatStructured(value: unknown): string {
-  if (typeof value === "string") return value;
-  try {
-    return JSON.stringify(value, null, 2);
-  } catch {
-    return String(value);
-  }
-}
-
-function singleLinePreview(text: string | undefined): string {
-  if (!text) return "";
-  return text.replace(/\s+/g, " ").trim();
+function DiffBlock({ diff }: { diff: string }) {
+  const lines = diff.split("\n");
+  return (
+    <pre className="ag-plugin-diff ag-plugin-mono">
+      {lines.map((line, index) => {
+        const diffKind =
+          line.startsWith("+") && !line.startsWith("+++")
+            ? "add"
+            : line.startsWith("-") && !line.startsWith("---")
+              ? "del"
+              : line.startsWith("@@") || line.startsWith("*** ")
+                ? "hunk"
+                : undefined;
+        return (
+          <span key={index} className="ag-plugin-diff-line" data-diff={diffKind}>
+            {line}
+            {index < lines.length - 1 ? "\n" : ""}
+          </span>
+        );
+      })}
+    </pre>
+  );
 }
 
 function TraceDisclosure({
@@ -40,13 +59,50 @@ function TraceDisclosure({
 }) {
   const [expanded, setExpanded] = useState(false);
   const expandable = Boolean(children);
+
+  if (!expandable) {
+    return (
+      <div className="ag-plugin-trace">
+        <div className="ag-plugin-trace-static">
+          <span className="ag-plugin-trace-dot" aria-hidden>
+            •
+          </span>
+          <span className="ag-plugin-trace-kind">{kind}</span>
+          {summary ? (
+            <span
+              className={
+                monoSummary
+                  ? "ag-plugin-trace-summary ag-plugin-mono"
+                  : "ag-plugin-trace-summary"
+              }
+            >
+              {summary}
+            </span>
+          ) : null}
+          {badge ? (
+            <span
+              className={
+                monoBadge
+                  ? "ag-plugin-trace-exit ag-plugin-mono"
+                  : "ag-plugin-trace-exit"
+              }
+              data-tone={badgeTone}
+            >
+              {badge}
+            </span>
+          ) : null}
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="ag-plugin-trace">
       <button
         type="button"
         className="ag-plugin-trace-trigger"
         aria-expanded={expanded}
-        onClick={() => expandable && setExpanded((current) => !current)}
+        onClick={() => setExpanded((current) => !current)}
       >
         <span className="ag-plugin-trace-chev" aria-hidden>
           ▸
@@ -76,8 +132,46 @@ function TraceDisclosure({
           </span>
         ) : null}
       </button>
-      {expanded && expandable ? (
+      {expanded ? (
         <div className="ag-plugin-trace-body">{children}</div>
+      ) : null}
+    </div>
+  );
+}
+
+export function TraceGroupView({
+  items,
+  copy,
+}: {
+  items: readonly AntigravityThreadItem[];
+  copy: AntigravityLabels;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const summary = formatTraceGroupSummary(items, copy);
+  return (
+    <div className="ag-plugin-trace-group">
+      <button
+        type="button"
+        className="ag-plugin-trace-trigger"
+        aria-expanded={expanded}
+        onClick={() => setExpanded((current) => !current)}
+      >
+        <span className="ag-plugin-trace-chev" aria-hidden>
+          ▸
+        </span>
+        <span className="ag-plugin-trace-kind">
+          {items.length} {copy.stepsGroupLabel}
+        </span>
+        {summary ? (
+          <span className="ag-plugin-trace-summary">{summary}</span>
+        ) : null}
+      </button>
+      {expanded ? (
+        <div className="ag-plugin-trace-group-list">
+          {items.map((item) => (
+            <TurnItemView key={item.id} item={item} copy={copy} />
+          ))}
+        </div>
       ) : null}
     </div>
   );
@@ -95,7 +189,7 @@ export function TurnItemView({ item, copy }: TurnItemViewProps) {
   if (item.kind === "assistant_message") {
     return (
       <div className="ag-plugin-prose" data-role="assistant">
-        {item.text ?? ""}
+        <MarkdownText text={item.text ?? ""} />
       </div>
     );
   }
@@ -116,7 +210,11 @@ export function TurnItemView({ item, copy }: TurnItemViewProps) {
         kind={copy.reasoningTitle}
         summary={singleLinePreview(item.summary ?? body)}
       >
-        {body ? <pre className="ag-plugin-codeblock">{body}</pre> : undefined}
+        {body ? (
+          <div className="ag-plugin-prose-note">
+            <MarkdownText text={body} />
+          </div>
+        ) : undefined}
       </TraceDisclosure>
     );
   }
@@ -176,8 +274,10 @@ export function TurnItemView({ item, copy }: TurnItemViewProps) {
     const diffStat =
       item.additions !== undefined || item.deletions !== undefined
         ? `+${item.additions ?? 0} -${item.deletions ?? 0}`
-        : undefined;
-    const hasDetails = Boolean(item.diff || item.text || item.filePath);
+        : item.summary || undefined;
+    const hasDetails = Boolean(
+      item.diff || item.text || item.output || item.filePath,
+    );
     return (
       <TraceDisclosure
         kind={copy.codeEditTitle}
@@ -197,9 +297,13 @@ export function TurnItemView({ item, copy }: TurnItemViewProps) {
               </span>
             ) : null}
             {item.diff ? (
-              <pre className="ag-plugin-diff ag-plugin-mono">{item.diff}</pre>
+              <DiffBlock diff={item.diff} />
             ) : item.text ? (
               <pre className="ag-plugin-codeblock">{item.text}</pre>
+            ) : item.output ? (
+              <pre className="ag-plugin-codeblock ag-plugin-mono">
+                {item.output}
+              </pre>
             ) : null}
           </>
         ) : undefined}
@@ -209,10 +313,12 @@ export function TurnItemView({ item, copy }: TurnItemViewProps) {
 
   if (item.kind === "file_view") {
     const body = item.text ?? item.output ?? "";
+    const fileLabel = item.filePath ? folderBaseName(item.filePath) : item.title;
+    const summaryLabel = formatFileViewSummary(fileLabel, item.summary);
     return (
       <TraceDisclosure
         kind={copy.fileViewTitle}
-        summary={item.filePath ? folderBaseName(item.filePath) : item.title}
+        summary={summaryLabel}
         monoSummary
       >
         {item.filePath || body ? (
@@ -223,6 +329,7 @@ export function TurnItemView({ item, copy }: TurnItemViewProps) {
                 style={{ fontSize: 11.5 }}
               >
                 {item.filePath}
+                {item.summary ? ` · ${item.summary}` : ""}
               </span>
             ) : null}
             {body ? (
@@ -241,7 +348,11 @@ export function TurnItemView({ item, copy }: TurnItemViewProps) {
         kind={copy.webSearchTitle}
         summary={singleLinePreview(item.query ?? item.title ?? body)}
       >
-        {body ? <pre className="ag-plugin-codeblock">{body}</pre> : undefined}
+        {body ? (
+          <div className="ag-plugin-prose-note">
+            <MarkdownText text={body} />
+          </div>
+        ) : undefined}
       </TraceDisclosure>
     );
   }
@@ -253,7 +364,11 @@ export function TurnItemView({ item, copy }: TurnItemViewProps) {
         kind={copy.questionTitle}
         summary={singleLinePreview(item.title ?? body)}
       >
-        {body ? <pre className="ag-plugin-codeblock">{body}</pre> : undefined}
+        {body ? (
+          <div className="ag-plugin-prose-note">
+            <MarkdownText text={body} />
+          </div>
+        ) : undefined}
       </TraceDisclosure>
     );
   }
@@ -263,10 +378,14 @@ export function TurnItemView({ item, copy }: TurnItemViewProps) {
     return (
       <TraceDisclosure
         kind={copy.subagentTitle}
-        summary={singleLinePreview(item.title ?? body)}
+        summary={formatSubagentPreview(item)}
         badge={item.status}
       >
-        {body ? <pre className="ag-plugin-codeblock">{body}</pre> : undefined}
+        {body ? (
+          <div className="ag-plugin-prose-note">
+            <MarkdownText text={body} />
+          </div>
+        ) : undefined}
       </TraceDisclosure>
     );
   }
@@ -276,13 +395,14 @@ export function TurnItemView({ item, copy }: TurnItemViewProps) {
     return (
       <TraceDisclosure
         kind={copy.systemTitle}
-        summary={singleLinePreview(item.title ?? body)}
+        summary={singleLinePreview(item.summary ?? body ?? item.title)}
       >
         {body ? <pre className="ag-plugin-codeblock">{body}</pre> : undefined}
       </TraceDisclosure>
     );
   }
 
+  const toolPreview = formatToolPreview(item);
   const hasDetails =
     item.arguments !== undefined ||
     item.result !== undefined ||
@@ -290,7 +410,7 @@ export function TurnItemView({ item, copy }: TurnItemViewProps) {
   return (
     <TraceDisclosure
       kind={copy.toolTitle}
-      summary={singleLinePreview(item.title ?? item.summary)}
+      summary={toolPreview}
       monoSummary
       badge={item.status}
     >
@@ -298,16 +418,18 @@ export function TurnItemView({ item, copy }: TurnItemViewProps) {
         <>
           {item.arguments !== undefined ? (
             <pre className="ag-plugin-codeblock ag-plugin-mono">
-              {formatStructured(item.arguments)}
+              {formatStructuredDetail(item.arguments)}
             </pre>
           ) : null}
           {item.result !== undefined ? (
             <pre className="ag-plugin-codeblock ag-plugin-mono">
-              {formatStructured(item.result)}
+              {formatStructuredDetail(item.result)}
             </pre>
           ) : null}
           {item.text ? (
-            <pre className="ag-plugin-codeblock">{item.text}</pre>
+            <div className="ag-plugin-prose-note">
+              <MarkdownText text={item.text} />
+            </div>
           ) : null}
           {item.output ? (
             <pre className="ag-plugin-codeblock ag-plugin-mono">
