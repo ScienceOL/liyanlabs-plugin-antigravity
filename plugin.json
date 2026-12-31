@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "com.liyanlabs.antigravity",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "description": "Antigravity workbench for local conversation history, live Hub/Cascade daemon streaming, interactive approvals, project switching, and quota & usage inspection.",
   "author": {
     "name": "LiyanLabs"
